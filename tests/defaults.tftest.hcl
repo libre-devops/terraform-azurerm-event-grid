@@ -59,7 +59,7 @@ variables {
     "evgs-topic-fanout" = {
       topic = "evgt-ldo-uks-tst-01"
 
-      service_bus_queue_endpoint_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ServiceBus/namespaces/sb-ldo-uks-tst-01/queues/sbq-events"
+      service_bus_queue_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ServiceBus/namespaces/sb-ldo-uks-tst-01/queues/sbq-events"
 
       delivery_identity = {}
 
@@ -110,7 +110,7 @@ run "sensible_defaults" {
 
   assert {
     condition     = azapi_update_resource.topic_tls["evgt-ldo-uks-tst-01"].body.properties.minimumTlsVersionAllowed == "1.2"
-    error_message = "The TLS shim should default topics to 1.2: the service itself defaults to 1.0 and azurerm cannot set it."
+    error_message = "The TLS shim should default topics to 1.2: the service itself defaults to 1.0 and azurerm before 5.10.0 cannot set it."
   }
 
   assert {
@@ -217,8 +217,8 @@ run "two_endpoints_are_rejected" {
       "evgs-broken" = {
         topic = "evgt-ldo-uks-tst-01"
 
-        webhook_endpoint     = { url = "https://example.com/hook" }
-        eventhub_endpoint_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.EventHub/namespaces/evhns-ldo-uks-tst-01/eventhubs/evh-ldo-uks-tst-01"
+        webhook_endpoint = { url = "https://example.com/hook" }
+        eventhub_id      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.EventHub/namespaces/evhns-ldo-uks-tst-01/eventhubs/evh-ldo-uks-tst-01"
       }
     }
   }
@@ -323,4 +323,116 @@ run "bad_tls_version_is_rejected" {
   }
 
   expect_failures = [var.topics]
+}
+
+# azurerm 5 renamed the id endpoints (eventhub_id, service_bus_queue_id, service_bus_topic_id,
+# hybrid_connection_id) and the system topic's metric_resource_id: the new names reach both
+# subscription resources and the renamed output.
+run "azurerm_5_endpoint_names_render" {
+  command = plan
+
+  variables {
+    event_subscriptions = {
+      "evgs-to-hub" = {
+        system_topic = "egst-ldo-uks-tst-01"
+        eventhub_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.EventHub/namespaces/evhns-ldo-uks-tst-01/eventhubs/evh-ldo-uks-tst-01"
+      }
+
+      "evgs-to-sb-topic" = {
+        topic                = "evgt-ldo-uks-tst-01"
+        service_bus_topic_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ServiceBus/namespaces/sb-ldo-uks-tst-01/topics/sbt-events"
+      }
+
+      "evgs-to-relay" = {
+        domain               = "evgd-ldo-uks-tst-01"
+        hybrid_connection_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Relay/namespaces/relay-ldo-uks-tst-01/hybridConnections/hc-events"
+      }
+
+      "evgs-to-function" = {
+        scope = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01"
+
+        azure_function_endpoint = {
+          function_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Web/sites/func-ldo-uks-tst-01/functions/OnEvent"
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = azurerm_eventgrid_system_topic_event_subscription.this["evgs-to-hub"].eventhub_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.EventHub/namespaces/evhns-ldo-uks-tst-01/eventhubs/evh-ldo-uks-tst-01"
+    error_message = "eventhub_id should reach the system topic subscription."
+  }
+
+  assert {
+    condition     = azurerm_eventgrid_event_subscription.this["evgs-to-sb-topic"].service_bus_topic_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ServiceBus/namespaces/sb-ldo-uks-tst-01/topics/sbt-events"
+    error_message = "service_bus_topic_id should reach the subscription."
+  }
+
+  assert {
+    condition     = azurerm_eventgrid_event_subscription.this["evgs-to-relay"].hybrid_connection_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Relay/namespaces/relay-ldo-uks-tst-01/hybridConnections/hc-events"
+    error_message = "hybrid_connection_id should reach the subscription."
+  }
+
+  assert {
+    condition     = tolist(azurerm_eventgrid_event_subscription.this["evgs-to-function"].azure_function_endpoint)[0].function_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Web/sites/func-ldo-uks-tst-01/functions/OnEvent"
+    error_message = "A Function resource id should pass the function_id check and reach the subscription."
+  }
+
+  assert {
+    condition     = contains(keys(output.system_topic_metric_resource_ids), "egst-ldo-uks-tst-01")
+    error_message = "system_topic_metric_resource_ids should map each system topic."
+  }
+
+  assert {
+    condition     = keys(output.system_topic_metric_arm_resource_ids) == keys(output.system_topic_metric_resource_ids)
+    error_message = "The deprecated 4.x output name should still map the same system topics."
+  }
+
+  # These subscriptions set no dead-letter destination, which the advisory check points out.
+  expect_failures = [check.subscriptions_have_dead_letter]
+}
+
+run "service_bus_queue_id_renders" {
+  command = plan
+
+  assert {
+    condition     = azurerm_eventgrid_event_subscription.this["evgs-topic-fanout"].service_bus_queue_id == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ServiceBus/namespaces/sb-ldo-uks-tst-01/queues/sbq-events"
+    error_message = "service_bus_queue_id should reach the subscription."
+  }
+}
+
+# A 4.x *_endpoint_id key fails the plan with the new name, rather than being dropped.
+run "the_4x_endpoint_id_keys_are_rejected" {
+  command = plan
+
+  variables {
+    event_subscriptions = {
+      "evgs-4x" = {
+        topic                = "evgt-ldo-uks-tst-01"
+        eventhub_endpoint_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.EventHub/namespaces/evhns-ldo-uks-tst-01/eventhubs/evh-ldo-uks-tst-01"
+      }
+    }
+  }
+
+  expect_failures = [var.event_subscriptions]
+}
+
+# azurerm 5 takes only a Function's own resource id for function_id: a function app id, which
+# 4.x accepted, fails the plan.
+run "a_function_app_id_is_rejected_as_function_id" {
+  command = plan
+
+  variables {
+    event_subscriptions = {
+      "evgs-4x-function" = {
+        topic = "evgt-ldo-uks-tst-01"
+
+        azure_function_endpoint = {
+          function_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Web/sites/func-ldo-uks-tst-01"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.event_subscriptions]
 }

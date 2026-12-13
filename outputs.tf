@@ -66,9 +66,16 @@ output "system_topic_ids_zipmap" {
   value       = { for k, v in azurerm_eventgrid_system_topic.this : k => { name = v.name, id = v.id } }
 }
 
+output "system_topic_metric_resource_ids" {
+  description = "Map of system topic name to its metric resource id. Named system_topic_metric_arm_resource_ids before 5.0.0, as azurerm 5 renamed the attribute."
+  value       = { for k, v in azurerm_eventgrid_system_topic.this : k => v.metric_resource_id }
+}
+
+# The 4.x name, kept so that callers reading it still work. It has no deprecated argument because
+# Terraform refuses one on a root module's outputs, and CI validates and tests this module as root.
 output "system_topic_metric_arm_resource_ids" {
-  description = "Map of system topic name to its metric ARM resource id."
-  value       = { for k, v in azurerm_eventgrid_system_topic.this : k => v.metric_arm_resource_id }
+  description = "Deprecated: renamed system_topic_metric_resource_ids in 5.0.0, as azurerm 5 renamed the attribute. The same map, until 6.0.0."
+  value       = { for k, v in azurerm_eventgrid_system_topic.this : k => v.metric_resource_id }
 }
 
 output "tags" {

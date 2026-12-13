@@ -29,14 +29,14 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
 
 module "network" {
   source  = "libre-devops/network/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -57,7 +57,7 @@ module "network" {
 # vault, purge protection off.
 module "key_vault" {
   source  = "libre-devops/keyvault/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -77,7 +77,7 @@ module "key_vault" {
 # identity, so no public opening and no service-wide trusted bypass is needed for delivery.
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -174,7 +174,7 @@ module "event_grid" {
 # consumers resolve through these; the public endpoints stay up (firewalled) for CI operability.
 module "private_dns" {
   source  = "libre-devops/private-dns-zone/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   tags              = module.tags.tags
@@ -197,7 +197,7 @@ module "private_dns" {
 # storage subresources, DNS zone groups auto-resolved by subresource name.
 module "private_endpoint" {
   source  = "libre-devops/private-endpoint/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location

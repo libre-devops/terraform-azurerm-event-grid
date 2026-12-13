@@ -47,9 +47,10 @@ four maps with the awkwardness handled:
   Dynamic-with-source.
 - **Entra ID first**: custom topics and domains default `local_auth_enabled = false`, so access
   keys are off and publishers use the EventGrid Data Sender role.
-- **TLS 1.2 by default, shimmed**: the service defaults to TLS 1.0 and azurerm exposes no TLS
-  control at all (verified live), so the module patches `minimumTlsVersionAllowed` through an
-  `azapi_update_resource`, per the estate rule of azapi only where azurerm cannot.
+- **TLS 1.2 by default, shimmed**: the service defaults to TLS 1.0 (verified live) and azurerm had
+  no TLS control before 5.10.0, which this module still supports, so the module patches
+  `minimumTlsVersionAllowed` through an `azapi_update_resource`, per the estate rule of azapi only
+  where azurerm cannot.
 
 The resource group is passed by id and parsed. Deferred by design: Event Grid namespaces (the
 MQTT/pull tier) and partner topics are separate surfaces for separate modules if they earn one.
@@ -59,7 +60,7 @@ MQTT/pull tier) and partner topics are separate surfaces for separate modules if
 ```hcl
 module "event_grid" {
   source  = "libre-devops/event-grid/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -109,6 +110,33 @@ the topic disables public network access outright, while the vault and storage k
 public endpoints alongside their private ones (the CI-operable both-worlds posture), and
 delivery lands on the deny-by-default storage account via the system topic's resource instance
 rule plus managed identity.
+
+## Upgrading from 4.x
+
+Version 5 of this module requires azurerm `>= 5.0.0, < 6.0.0`. azurerm 5 renamed the id endpoints
+of both event subscription resources and an attribute of the system topic, and the module follows:
+
+| 4.x | 5.x |
+|-----|-----|
+| `event_subscriptions[*].eventhub_endpoint_id` | `event_subscriptions[*].eventhub_id` |
+| `event_subscriptions[*].service_bus_queue_endpoint_id` | `event_subscriptions[*].service_bus_queue_id` |
+| `event_subscriptions[*].service_bus_topic_endpoint_id` | `event_subscriptions[*].service_bus_topic_id` |
+| `event_subscriptions[*].hybrid_connection_endpoint_id` | `event_subscriptions[*].hybrid_connection_id` |
+| output `system_topic_metric_arm_resource_ids` | output `system_topic_metric_resource_ids` |
+
+Terraform would normally drop an object key the type does not declare without an error, so the
+module still declares the four old keys, only to fail the plan with a message naming the new ones
+when any is set. The old output name still works, as an alias of the new one, until 6.0.0: move
+to `system_topic_metric_resource_ids` before then.
+
+azurerm 5 also checks `azure_function_endpoint.function_id` as a Function's own resource id
+(`<function app id>/functions/<name>`), case-sensitively, where 4.x took any resource id. The
+module checks the same shape, so a 4.x value such as a function app id, or one with
+`resourcegroups` in lower case, fails the plan with a message saying what is expected.
+
+azurerm 5 registers no resource providers by default. The subscription needs `Microsoft.EventGrid`
+registered, plus the providers of whatever the subscriptions deliver to; list them in the
+provider's `resource_providers_to_register`, as the examples do.
 
 ## Security scan exceptions
 

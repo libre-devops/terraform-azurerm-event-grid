@@ -155,9 +155,10 @@ resource "azurerm_eventgrid_domain" "this" {
 }
 
 
-# The azurerm provider exposes no TLS control for Event Grid, and the service DEFAULTS TO
-# TLS 1.0 (verified live): this shim patches minimumTlsVersionAllowed the azapi way, per the
-# estate rule of azapi only where azurerm cannot.
+# azurerm had no TLS control for Event Grid before 5.10.0, which this module still supports, and
+# the service DEFAULTS TO TLS 1.0 (verified live): this shim patches minimumTlsVersionAllowed the
+# azapi way, per the estate rule of azapi only where azurerm cannot. azurerm's own
+# minimum_tls_version is optional and computed, so leaving it unset there does not fight the shim.
 resource "azapi_update_resource" "topic_tls" {
   for_each = var.topics
 
@@ -234,10 +235,10 @@ resource "azurerm_eventgrid_event_subscription" "this" {
 
   advanced_filtering_on_arrays_enabled = each.value.advanced_filtering_on_arrays_enabled
 
-  eventhub_endpoint_id          = each.value.eventhub_endpoint_id
-  service_bus_queue_endpoint_id = each.value.service_bus_queue_endpoint_id
-  service_bus_topic_endpoint_id = each.value.service_bus_topic_endpoint_id
-  hybrid_connection_endpoint_id = each.value.hybrid_connection_endpoint_id
+  eventhub_id          = each.value.eventhub_id
+  service_bus_queue_id = each.value.service_bus_queue_id
+  service_bus_topic_id = each.value.service_bus_topic_id
+  hybrid_connection_id = each.value.hybrid_connection_id
 
   dynamic "webhook_endpoint" {
     for_each = each.value.webhook_endpoint != null ? [each.value.webhook_endpoint] : []
@@ -485,10 +486,10 @@ resource "azurerm_eventgrid_system_topic_event_subscription" "this" {
 
   advanced_filtering_on_arrays_enabled = each.value.advanced_filtering_on_arrays_enabled
 
-  eventhub_endpoint_id          = each.value.eventhub_endpoint_id
-  service_bus_queue_endpoint_id = each.value.service_bus_queue_endpoint_id
-  service_bus_topic_endpoint_id = each.value.service_bus_topic_endpoint_id
-  hybrid_connection_endpoint_id = each.value.hybrid_connection_endpoint_id
+  eventhub_id          = each.value.eventhub_id
+  service_bus_queue_id = each.value.service_bus_queue_id
+  service_bus_topic_id = each.value.service_bus_topic_id
+  hybrid_connection_id = each.value.hybrid_connection_id
 
   dynamic "webhook_endpoint" {
     for_each = each.value.webhook_endpoint != null ? [each.value.webhook_endpoint] : []

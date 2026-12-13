@@ -24,7 +24,7 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
 }
@@ -34,7 +34,7 @@ module "rg" {
 # vault, so purge protection is off.
 module "key_vault" {
   source  = "libre-devops/keyvault/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -62,7 +62,7 @@ module "key_vault" {
 # creation, no data-plane dance); undeliverable events archive into the dead-letter container.
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -96,7 +96,7 @@ resource "azurerm_storage_container" "deadletter" {
 
 module "logic_app_workflow" {
   source  = "libre-devops/logic-app-workflow/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location

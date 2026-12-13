@@ -1,5 +1,5 @@
 variable "domain_tls_api_version" {
-  description = "ARM API version the domain TLS shim patches through (azurerm exposes no TLS control, see the shim in main.tf). Override when a newer Microsoft.EventGrid GA version ships."
+  description = "ARM API version the domain TLS shim patches through (azurerm before 5.10.0 has no TLS control, see the shim in main.tf). Override when a newer Microsoft.EventGrid GA version ships."
   type        = string
   default     = "2025-02-15"
 }
@@ -55,8 +55,12 @@ variable "event_subscriptions" {
     for example a subscription, resource group, or storage account).
 
     Each delivers to exactly one endpoint: webhook_endpoint, azure_function_endpoint,
-    storage_queue_endpoint, or one of the *_endpoint_id strings (event hub, service bus queue
-    or topic, hybrid connection). delivery_identity lets Event Grid deliver with the source's
+    storage_queue_endpoint, or one of the id strings eventhub_id, service_bus_queue_id,
+    service_bus_topic_id, or hybrid_connection_id. These replace the 4.x *_endpoint_id keys,
+    which azurerm 5 removed; setting an old key fails the plan with the new name.
+    azure_function_endpoint.function_id must be the Function's own resource id
+    (<function app id>/functions/<name>), which azurerm 5 checks case-sensitively.
+    delivery_identity lets Event Grid deliver with the source's
     managed identity (the private-target pattern); storage_blob_dead_letter_destination and
     retry_policy make failure handling explicit.
   EOT
@@ -121,6 +125,13 @@ variable "event_subscriptions" {
       queue_message_time_to_live_in_seconds = optional(number)
     }))
 
+    eventhub_id          = optional(string)
+    service_bus_queue_id = optional(string)
+    service_bus_topic_id = optional(string)
+    hybrid_connection_id = optional(string)
+
+    # Renamed in 5.0.0, as azurerm 5 removed them. Kept only so that a 4.x value fails loudly:
+    # Terraform drops undeclared keys without a word.
     eventhub_endpoint_id          = optional(string)
     service_bus_queue_endpoint_id = optional(string)
     service_bus_topic_endpoint_id = optional(string)
@@ -196,10 +207,30 @@ variable "event_subscriptions" {
       for s in values(var.event_subscriptions) :
       length(concat(
         [for e in [s.webhook_endpoint, s.azure_function_endpoint, s.storage_queue_endpoint] : e if e != null],
+        [for e in [s.eventhub_id, s.service_bus_queue_id, s.service_bus_topic_id, s.hybrid_connection_id] : e if e != null],
+        # The 4.x keys count too, so a 4.x call fails only on the rename check below.
         [for e in [s.eventhub_endpoint_id, s.service_bus_queue_endpoint_id, s.service_bus_topic_endpoint_id, s.hybrid_connection_endpoint_id] : e if e != null]
       )) == 1
     ])
     error_message = "every event subscription delivers to exactly one endpoint."
+  }
+
+  validation {
+    condition = alltrue([
+      for s in values(var.event_subscriptions) :
+      s.eventhub_endpoint_id == null && s.service_bus_queue_endpoint_id == null && s.service_bus_topic_endpoint_id == null && s.hybrid_connection_endpoint_id == null
+    ])
+    error_message = "event_subscriptions[*] eventhub_endpoint_id, service_bus_queue_endpoint_id, service_bus_topic_endpoint_id and hybrid_connection_endpoint_id were renamed in 5.0.0 (azurerm 5 removed them): use eventhub_id, service_bus_queue_id, service_bus_topic_id and hybrid_connection_id."
+  }
+
+  # azurerm 5 checks function_id as a Function's resource id, case-sensitively, where 4.x took any
+  # resource id: say so here rather than leave a 4.x value to the provider's generic error.
+  validation {
+    condition = alltrue([
+      for s in values(var.event_subscriptions) :
+      s.azure_function_endpoint == null ? true : can(regex("^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Web/sites/[^/]+/functions/[^/]+$", s.azure_function_endpoint.function_id))
+    ])
+    error_message = "azure_function_endpoint.function_id must be the Function's resource id, /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.Web/sites/<app>/functions/<name>, cased exactly so: azurerm 5 checks it case-sensitively."
   }
 
   validation {
@@ -297,7 +328,7 @@ variable "tags" {
 }
 
 variable "topic_tls_api_version" {
-  description = "ARM API version the topic TLS shim patches through (azurerm exposes no TLS control, see the shim in main.tf). Override when a newer Microsoft.EventGrid GA version ships."
+  description = "ARM API version the topic TLS shim patches through (azurerm before 5.10.0 has no TLS control, see the shim in main.tf). Override when a newer Microsoft.EventGrid GA version ships."
   type        = string
   default     = "2025-02-15"
 }
