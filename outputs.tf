@@ -9,7 +9,7 @@ output "domain_endpoints" {
 }
 
 output "domain_identities" {
-  description = "Map of domain name to its identity { principal_id, tenant_id } when one is set."
+  description = "Map of domain name to its identity { principal_id, tenant_id }: the system-assigned identity every domain has by default (null where identity is None)."
   value = {
     for k, v in azurerm_eventgrid_domain.this : k => try({
       principal_id = v.identity[0].principal_id
@@ -47,7 +47,7 @@ output "subscription_id" {
 }
 
 output "system_topic_identities" {
-  description = "Map of system topic name to its identity { principal_id, tenant_id } when one is set (for delivery_identity role assignments)."
+  description = "Map of system topic name to its identity { principal_id, tenant_id }: the system-assigned identity every system topic has by default, for delivery_identity role assignments (null where identity is None)."
   value = {
     for k, v in azurerm_eventgrid_system_topic.this : k => try({
       principal_id = v.identity[0].principal_id
@@ -89,7 +89,7 @@ output "topic_endpoints" {
 }
 
 output "topic_identities" {
-  description = "Map of custom topic name to its identity { principal_id, tenant_id } when one is set."
+  description = "Map of custom topic name to its identity { principal_id, tenant_id }: the system-assigned identity every custom topic has by default (null where identity is None)."
   value = {
     for k, v in azurerm_eventgrid_topic.this : k => try({
       principal_id = v.identity[0].principal_id

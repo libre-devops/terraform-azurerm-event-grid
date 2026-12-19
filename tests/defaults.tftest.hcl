@@ -12,8 +12,6 @@ variables {
 
   topics = {
     "evgt-ldo-uks-tst-01" = {
-      identity = {}
-
       inbound_ip_rules = [{ ip_mask = "203.0.113.0/24" }]
     }
   }
@@ -22,7 +20,6 @@ variables {
     "egst-ldo-uks-tst-01" = {
       source_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.KeyVault/vaults/kv-ldo-uks-tst-01"
       topic_type         = "Microsoft.KeyVault.vaults"
-      identity           = {}
     }
   }
 
@@ -430,6 +427,136 @@ run "a_function_app_id_is_rejected_as_function_id" {
         azure_function_endpoint = {
           function_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.Web/sites/func-ldo-uks-tst-01"
         }
+      }
+    }
+  }
+
+  expect_failures = [var.event_subscriptions]
+}
+
+# Topics, system topics and domains get a system-assigned identity unless the caller says otherwise.
+run "identity_defaults_to_system_assigned" {
+  command = plan
+
+  assert {
+    condition     = one(azurerm_eventgrid_topic.this["evgt-ldo-uks-tst-01"].identity).type == "SystemAssigned"
+    error_message = "A topic without identity should get a system-assigned identity."
+  }
+
+  assert {
+    condition     = one(azurerm_eventgrid_system_topic.this["egst-ldo-uks-tst-01"].identity).type == "SystemAssigned"
+    error_message = "A system topic without identity should get a system-assigned identity."
+  }
+
+  assert {
+    condition     = one(azurerm_eventgrid_domain.this["evgd-ldo-uks-tst-01"].identity).type == "SystemAssigned"
+    error_message = "A domain without identity should get a system-assigned identity."
+  }
+}
+
+run "identity_none_omits_the_identity_block" {
+  command = plan
+
+  variables {
+    topics = {
+      "evgt-ldo-uks-tst-01" = { identity = { type = "None" } }
+    }
+
+    system_topics = {
+      "egst-ldo-uks-tst-01" = {
+        source_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.KeyVault/vaults/kv-ldo-uks-tst-01"
+        topic_type         = "Microsoft.KeyVault.vaults"
+        identity           = { type = "None" }
+      }
+    }
+
+    domains = {
+      "evgd-ldo-uks-tst-01" = { identity = { type = "None" } }
+    }
+
+    # The system topic's subscription grants a delivery role to its system-assigned identity, so
+    # the subscriptions go; the sources_have_subscriptions check then warns, as it should.
+    event_subscriptions = {}
+  }
+
+  expect_failures = [check.sources_have_subscriptions]
+
+  assert {
+    condition = (
+      length(azurerm_eventgrid_topic.this["evgt-ldo-uks-tst-01"].identity) == 0 &&
+      length(azurerm_eventgrid_system_topic.this["egst-ldo-uks-tst-01"].identity) == 0 &&
+      length(azurerm_eventgrid_domain.this["evgd-ldo-uks-tst-01"].identity) == 0
+    )
+    error_message = "identity = { type = \"None\" } should omit the identity block."
+  }
+}
+
+run "user_assigned_identity_passes_through" {
+  command = plan
+
+  variables {
+    topics = {
+      "evgt-ldo-uks-tst-01" = {
+        identity = { type = "UserAssigned", identity_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-ldo-uks-tst-01"] }
+      }
+    }
+  }
+
+  assert {
+    condition     = one(azurerm_eventgrid_topic.this["evgt-ldo-uks-tst-01"].identity).type == "UserAssigned" && length(one(azurerm_eventgrid_topic.this["evgt-ldo-uks-tst-01"].identity).identity_ids) == 1
+    error_message = "A caller's UserAssigned identity should reach the topic unchanged."
+  }
+}
+
+run "rejects_user_assigned_identity_without_identity_ids" {
+  command = plan
+
+  variables {
+    topics = {
+      "evgt-ldo-uks-tst-01" = { identity = { type = "UserAssigned" } }
+    }
+
+    system_topics = {
+      "egst-ldo-uks-tst-01" = {
+        source_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.KeyVault/vaults/kv-ldo-uks-tst-01"
+        topic_type         = "Microsoft.KeyVault.vaults"
+        identity           = { type = "UserAssigned" }
+      }
+    }
+
+    domains = {
+      "evgd-ldo-uks-tst-01" = { identity = { type = "UserAssigned" } }
+    }
+
+    event_subscriptions = {}
+  }
+
+  expect_failures = [var.topics, var.system_topics, var.domains]
+}
+
+run "rejects_an_unknown_identity_type" {
+  command = plan
+
+  variables {
+    topics = {
+      "evgt-ldo-uks-tst-01" = { identity = { type = "Systemassigned" } }
+    }
+  }
+
+  expect_failures = [var.topics]
+}
+
+# The module grants delivery roles to the source's system-assigned identity, so a source with
+# identity None (or UserAssigned only) cannot take them.
+run "delivery_role_assignments_on_a_source_without_a_system_identity_are_rejected" {
+  command = plan
+
+  variables {
+    system_topics = {
+      "egst-ldo-uks-tst-01" = {
+        source_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ldo-uks-tst-01/providers/Microsoft.KeyVault/vaults/kv-ldo-uks-tst-01"
+        topic_type         = "Microsoft.KeyVault.vaults"
+        identity           = { type = "None" }
       }
     }
   }

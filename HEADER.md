@@ -26,9 +26,8 @@ subscription map serving every source, Entra ID first.
 
 ## Overview
 
-Event Grid is the only door Azure resource events come out of, and its Terraform surface splits
-awkwardly across two subscription resources and three source kinds. The module folds it into
-four maps with the awkwardness handled:
+Event Grid custom topics, system topics, domains and event subscriptions, as four maps. azurerm
+splits subscriptions across two resources and three source kinds; the module gives them one shape:
 
 - **One subscription shape for every source**: each entry in `event_subscriptions` names exactly
   one of `topic`, `system_topic`, or `domain` (from this call) or any subscribable ARM id via
@@ -47,10 +46,15 @@ four maps with the awkwardness handled:
   Dynamic-with-source.
 - **Entra ID first**: custom topics and domains default `local_auth_enabled = false`, so access
   keys are off and publishers use the EventGrid Data Sender role.
-- **TLS 1.2 by default, shimmed**: the service defaults to TLS 1.0 (verified live) and azurerm had
-  no TLS control before 5.10.0, which this module still supports, so the module patches
-  `minimumTlsVersionAllowed` through an `azapi_update_resource`, per the estate rule of azapi only
-  where azurerm cannot.
+- **TLS 1.2 by default**: the service defaults to TLS 1.0 and azurerm before 5.10.0 has no TLS
+  setting, so the module sets `minimumTlsVersionAllowed` through an `azapi_update_resource`
+  (api-versions in `topic_tls_api_version` and `domain_tls_api_version`).
+- **System-assigned identity by default**: every topic, system topic and domain gets one unless
+  `identity` is set; `identity = { type = "None" }` for none, or user-assigned identities with
+  `identity_ids`. `delivery_identity`, `dead_letter_identity` and
+  `delivery_identity_role_assignments` use the source's system-assigned identity, and the
+  `topic_identities`, `system_topic_identities` and `domain_identities` outputs give its principal
+  id.
 
 The resource group is passed by id and parsed. Deferred by design: Event Grid namespaces (the
 MQTT/pull tier) and partner topics are separate surfaces for separate modules if they earn one.
@@ -70,7 +74,6 @@ module "event_grid" {
     "egst-ldo-uks-prd-001" = {
       source_resource_id = module.key_vault.ids["kv-ldo-uks-prd-001"]
       topic_type         = "Microsoft.KeyVault.vaults"
-      identity           = {}
     }
   }
 
@@ -107,9 +110,34 @@ dead-lettering, alongside a filtered custom-topic fan-out and a domain with doma
 `examples/private` is the private tier: private endpoints (with their privatelink DNS zones,
 auto-resolved by subresource) on the custom topic, the vault, and both storage subresources;
 the topic disables public network access outright, while the vault and storage keep firewalled
-public endpoints alongside their private ones (the CI-operable both-worlds posture), and
-delivery lands on the deny-by-default storage account via the system topic's resource instance
+public endpoints alongside their private ones, and delivery lands on the deny-by-default storage account via the system topic's resource instance
 rule plus managed identity.
+
+## Upgrading from 5.0.x to 5.1.0
+
+**System-assigned identity.** Every topic, system topic and domain now gets a system-assigned
+managed identity unless `identity` is set. An existing one that had no identity gets an in-place
+update that adds one on the next apply; nothing is replaced. To keep one without an identity, set
+`identity = { type = "None" }` on it:
+
+```hcl
+topics = {
+  "evgt-ldo-uks-prd-001" = {
+    identity = { type = "None" }
+  }
+}
+```
+
+`identity.type` is now required. `identity = {}`, which gave a system-assigned identity before,
+fails the plan: remove the line (unset now means SystemAssigned) or write
+`identity = { type = "SystemAssigned" }`. `identity_ids` is a list of strings, as in the other
+Libre DevOps modules.
+
+5.1.0 also checks at plan time what the provider or Azure refused at apply: `identity.type` must be
+`None`, `SystemAssigned`, `UserAssigned` or `"SystemAssigned, UserAssigned"`; `identity_ids` is
+required for a `UserAssigned` type and not allowed for the others; and
+`delivery_identity_role_assignments` need a source with a system-assigned identity, since the
+module grants the roles to it.
 
 ## Upgrading from 4.x
 

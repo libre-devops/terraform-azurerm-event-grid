@@ -108,7 +108,7 @@ module "key_vault" {
 # identity, so no public opening and no service-wide trusted bypass is needed for delivery.
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.1"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -124,6 +124,8 @@ module "storage" {
           { endpoint_resource_id = local.egst_id }
         ]
       }
+
+      containers = { "deadletter" = {} }
     }
   }
 }
@@ -131,12 +133,6 @@ module "storage" {
 resource "azurerm_storage_queue" "rotation" {
   storage_account_id = module.storage.ids[local.sa_name]
   name               = "secret-rotation"
-}
-
-resource "azurerm_storage_container" "deadletter" {
-  storage_account_id    = module.storage.ids[local.sa_name]
-  name                  = "deadletter"
-  container_access_type = "private"
 }
 
 # Private publish surface: the custom topic refuses the public internet entirely; publishers
@@ -152,16 +148,12 @@ module "event_grid" {
     (local.egst_name) = {
       source_resource_id = module.key_vault.ids[local.kv_name]
       topic_type         = "Microsoft.KeyVault.vaults"
-
-      identity = {}
     }
   }
 
   topics = {
     (local.evgt_name) = {
       public_network_access_enabled = false
-
-      identity = {}
     }
   }
 
@@ -188,7 +180,7 @@ module "event_grid" {
 
       storage_blob_dead_letter_destination = {
         storage_account_id          = module.storage.ids[local.sa_name]
-        storage_blob_container_name = azurerm_storage_container.deadletter.name
+        storage_blob_container_name = module.storage.containers["${local.sa_name}/deadletter"].name
       }
 
       dead_letter_identity = {}
@@ -308,14 +300,13 @@ module "private_endpoint" {
 | <a name="module_private_dns"></a> [private\_dns](#module\_private\_dns) | libre-devops/private-dns-zone/azurerm | ~> 5.0 |
 | <a name="module_private_endpoint"></a> [private\_endpoint](#module\_private\_endpoint) | libre-devops/private-endpoint/azurerm | ~> 5.0 |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | ~> 5.0 |
-| <a name="module_storage"></a> [storage](#module\_storage) | libre-devops/storage-account/azurerm | ~> 5.0 |
+| <a name="module_storage"></a> [storage](#module\_storage) | libre-devops/storage-account/azurerm | ~> 5.1 |
 | <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/azurerm | ~> 4.0 |
 
 ## Resources
 
 | Name | Type |
 | ---- | ---- |
-| [azurerm_storage_container.deadletter](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_container) | resource |
 | [azurerm_storage_queue.rotation](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_queue) | resource |
 | [azurerm_client_config.current](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/client_config) | data source |
 

@@ -36,6 +36,28 @@ locals {
     ]) : pair.key => pair
   }
 
+  # System-assigned unless the caller says otherwise: identity = { type = "None" } opts out.
+  topic_identities = {
+    for k, v in var.topics : k => (
+      v.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      v.identity.type == "None" ? null : v.identity
+    )
+  }
+
+  system_topic_identities = {
+    for k, v in var.system_topics : k => (
+      v.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      v.identity.type == "None" ? null : v.identity
+    )
+  }
+
+  domain_identities = {
+    for k, v in var.domains : k => (
+      v.identity == null ? { type = "SystemAssigned", identity_ids = tolist(null) } :
+      v.identity.type == "None" ? null : v.identity
+    )
+  }
+
   scoped_subscriptions = {
     for k, s in var.event_subscriptions : k => merge(s, {
       resolved_scope = (
@@ -68,7 +90,7 @@ resource "azurerm_eventgrid_topic" "this" {
   ]
 
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.topic_identities[each.key] == null ? [] : [local.topic_identities[each.key]]
 
     content {
       type         = identity.value.type
@@ -112,7 +134,7 @@ resource "azurerm_eventgrid_system_topic" "this" {
   topic_type         = each.value.topic_type
 
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.system_topic_identities[each.key] == null ? [] : [local.system_topic_identities[each.key]]
 
     content {
       type         = identity.value.type
@@ -145,7 +167,7 @@ resource "azurerm_eventgrid_domain" "this" {
   ]
 
   dynamic "identity" {
-    for_each = each.value.identity != null ? [each.value.identity] : []
+    for_each = local.domain_identities[each.key] == null ? [] : [local.domain_identities[each.key]]
 
     content {
       type         = identity.value.type

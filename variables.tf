@@ -9,7 +9,8 @@ variable "domains" {
     Event Grid domains keyed by name: multi-tenant ingestion endpoints whose domain topics are
     lightweight children (domain_topics is a set of names). Subscriptions attach through
     event_subscriptions with domain = "<name>". Same posture as topics: local_auth_enabled
-    defaults to false.
+    defaults to false, and each domain gets a system-assigned identity unless identity is set
+    (identity = { type = "None" } for none; UserAssigned types take identity_ids).
   EOT
   type = map(object({
     tags = optional(map(string))
@@ -27,9 +28,10 @@ variable "domains" {
       action  = optional(string, "Allow")
     })), [])
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
-      type         = optional(string, "SystemAssigned")
-      identity_ids = optional(set(string))
+      type         = string
+      identity_ids = optional(list(string))
     }))
 
     domain_topics = optional(set(string), [])
@@ -44,6 +46,23 @@ variable "domains" {
   validation {
     condition     = alltrue([for d in values(var.domains) : contains(["1.0", "1.1", "1.2"], d.minimum_tls_version)])
     error_message = "minimum_tls_version must be 1.0, 1.1, or 1.2 (the service DEFAULTS to 1.0, hence the 1.2 default here)."
+  }
+
+  validation {
+    condition = alltrue([
+      for v in values(var.domains) :
+      v.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(v.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
+  }
+
+  validation {
+    condition = alltrue([
+      for v in values(var.domains) : v.identity == null ? true : (
+        strcontains(try(v.identity.type, ""), "UserAssigned") ? length(coalesce(try(v.identity.identity_ids, null), [])) > 0 : length(coalesce(try(v.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 }
 
@@ -276,12 +295,12 @@ variable "event_subscriptions" {
     condition = alltrue([
       for s in values(var.event_subscriptions) :
       length(s.delivery_identity_role_assignments) == 0 || (
-        s.system_topic != null ? try(var.system_topics[s.system_topic].identity, null) != null :
-        s.topic != null ? try(var.topics[s.topic].identity, null) != null :
-        s.domain != null ? try(var.domains[s.domain].identity, null) != null : false
+        s.system_topic != null ? strcontains(try(var.system_topics[s.system_topic].identity.type, "SystemAssigned"), "SystemAssigned") :
+        s.topic != null ? strcontains(try(var.topics[s.topic].identity.type, "SystemAssigned"), "SystemAssigned") :
+        s.domain != null ? strcontains(try(var.domains[s.domain].identity.type, "SystemAssigned"), "SystemAssigned") : false
       )
     ])
-    error_message = "delivery_identity_role_assignments need a module-managed source (topic, system_topic, or domain) that has an identity block: the assignments are granted to that source's identity."
+    error_message = "delivery_identity_role_assignments need a module-managed source (topic, system_topic, or domain) with a system-assigned identity (the default): the assignments are granted to that source's system-assigned identity."
   }
 }
 
@@ -306,19 +325,40 @@ variable "system_topics" {
     (Key Vault, storage account, resource group, subscription). source_resource_id is the
     emitting resource; topic_type is its system topic type (for example Microsoft.KeyVault.vaults
     or Microsoft.Storage.StorageAccounts; list them with az eventgrid topic-type list).
-    Subscriptions attach through event_subscriptions with system_topic = "<name>".
+    Subscriptions attach through event_subscriptions with system_topic = "<name>". Each system
+    topic gets a system-assigned identity unless identity is set (identity = { type = "None" }
+    for none; UserAssigned types take identity_ids): delivery_identity and
+    delivery_identity_role_assignments use it.
   EOT
   type = map(object({
     source_resource_id = string
     topic_type         = string
     tags               = optional(map(string))
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
-      type         = optional(string, "SystemAssigned")
-      identity_ids = optional(set(string))
+      type         = string
+      identity_ids = optional(list(string))
     }))
   }))
   default = {}
+
+  validation {
+    condition = alltrue([
+      for v in values(var.system_topics) :
+      v.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(v.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
+  }
+
+  validation {
+    condition = alltrue([
+      for v in values(var.system_topics) : v.identity == null ? true : (
+        strcontains(try(v.identity.type, ""), "UserAssigned") ? length(coalesce(try(v.identity.identity_ids, null), [])) > 0 : length(coalesce(try(v.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
+  }
 }
 
 variable "tags" {
@@ -338,7 +378,9 @@ variable "topics" {
     Event Grid custom topics keyed by name: endpoints your own applications publish to.
     local_auth_enabled defaults to FALSE, so the access keys are off and publishers authenticate
     with Entra ID (EventGrid Data Sender role). Subscriptions attach through event_subscriptions
-    with topic = "<name>". input_mapping applies only to CustomEventSchema topics.
+    with topic = "<name>". input_mapping applies only to CustomEventSchema topics. Each topic
+    gets a system-assigned identity unless identity is set (identity = { type = "None" } for
+    none; UserAssigned types take identity_ids).
   EOT
   type = map(object({
     tags = optional(map(string))
@@ -353,9 +395,10 @@ variable "topics" {
       action  = optional(string, "Allow")
     })), [])
 
+    # Identity. Unset means SystemAssigned; type "None" means no identity.
     identity = optional(object({
-      type         = optional(string, "SystemAssigned")
-      identity_ids = optional(set(string))
+      type         = string
+      identity_ids = optional(list(string))
     }))
 
     input_mapping_fields = optional(object({
@@ -391,5 +434,22 @@ variable "topics" {
       (t.input_mapping_fields == null && t.input_mapping_default_values == null) || t.input_schema == "CustomEventSchema"
     ])
     error_message = "input mappings apply only to CustomEventSchema topics."
+  }
+
+  validation {
+    condition = alltrue([
+      for v in values(var.topics) :
+      v.identity == null || contains(["None", "SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned"], try(v.identity.type, ""))
+    ])
+    error_message = "identity.type must be None, SystemAssigned, UserAssigned or \"SystemAssigned, UserAssigned\" (leave identity unset for SystemAssigned)."
+  }
+
+  validation {
+    condition = alltrue([
+      for v in values(var.topics) : v.identity == null ? true : (
+        strcontains(try(v.identity.type, ""), "UserAssigned") ? length(coalesce(try(v.identity.identity_ids, null), [])) > 0 : length(coalesce(try(v.identity.identity_ids, null), [])) == 0
+      )
+    ])
+    error_message = "identity_ids is required for a UserAssigned identity type and not allowed for None or SystemAssigned."
   }
 }

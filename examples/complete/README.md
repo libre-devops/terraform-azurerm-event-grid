@@ -115,26 +115,22 @@ module "key_vault" {
 # creation, no data-plane dance); undeliverable events archive into the dead-letter container.
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.1"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
   tags              = module.tags.tags
 
   storage_accounts = {
-    (local.sa_name) = {}
+    (local.sa_name) = {
+      containers = { "deadletter" = {} }
+    }
   }
 }
 
 resource "azurerm_storage_queue" "rotation" {
   storage_account_id = module.storage.ids[local.sa_name]
   name               = "secret-rotation"
-}
-
-resource "azurerm_storage_container" "deadletter" {
-  storage_account_id    = module.storage.ids[local.sa_name]
-  name                  = "deadletter"
-  container_access_type = "private"
 }
 
 
@@ -205,16 +201,22 @@ resource "azurerm_logic_app_action_custom" "rotation_handler" {
 
 # Runtime permissions: regenerate keys on the storage account, write secret versions to the
 # vault. Neither gates the Event Grid handshake, only rotation runs.
-resource "azurerm_role_assignment" "rotor_key_operator" {
-  scope                = module.storage.ids[local.sa_name]
-  role_definition_name = "Storage Account Key Operator Service Role"
-  principal_id         = module.logic_app_workflow.identities[local.logic_name].principal_id
-}
+module "role_assignments" {
+  source  = "libre-devops/role-assignment/azurerm"
+  version = "~> 5.0"
 
-resource "azurerm_role_assignment" "rotor_secrets_officer" {
-  scope                = module.key_vault.ids[local.kv_name]
-  role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = module.logic_app_workflow.identities[local.logic_name].principal_id
+  role_assignments = {
+    rotor_key_operator = {
+      scope         = module.storage.ids[local.sa_name]
+      principal_ids = [module.logic_app_workflow.identities[local.logic_name].principal_id]
+      role_names    = ["Storage Account Key Operator Service Role"]
+    }
+    rotor_secrets_officer = {
+      scope         = module.key_vault.ids[local.kv_name]
+      principal_ids = [module.logic_app_workflow.identities[local.logic_name].principal_id]
+      role_names    = ["Key Vault Secrets Officer"]
+    }
+  }
 }
 
 # Complete call: the full surface. The system topic is the vault's event feed and its
@@ -233,15 +235,11 @@ module "event_grid" {
     (local.egst_name) = {
       source_resource_id = module.key_vault.ids[local.kv_name]
       topic_type         = "Microsoft.KeyVault.vaults"
-
-      identity = {}
     }
   }
 
   topics = {
     (local.evgt_name) = {
-      identity = {}
-
       inbound_ip_rules = [
         # TEST-NET-3 documentation range: stands in for a publisher's egress CIDR.
         { ip_mask = "203.0.113.0/24" }
@@ -274,7 +272,7 @@ module "event_grid" {
 
       storage_blob_dead_letter_destination = {
         storage_account_id          = module.storage.ids[local.sa_name]
-        storage_blob_container_name = azurerm_storage_container.deadletter.name
+        storage_blob_container_name = module.storage.containers["${local.sa_name}/deadletter"].name
       }
 
       # Dead-lettering here rides the Blob Contributor grant on the audit subscription below:
@@ -304,7 +302,7 @@ module "event_grid" {
 
       storage_blob_dead_letter_destination = {
         storage_account_id          = module.storage.ids[local.sa_name]
-        storage_blob_container_name = azurerm_storage_container.deadletter.name
+        storage_blob_container_name = module.storage.containers["${local.sa_name}/deadletter"].name
       }
 
       dead_letter_identity = {}
@@ -348,7 +346,7 @@ module "event_grid" {
 
       storage_blob_dead_letter_destination = {
         storage_account_id          = module.storage.ids[local.sa_name]
-        storage_blob_container_name = azurerm_storage_container.deadletter.name
+        storage_blob_container_name = module.storage.containers["${local.sa_name}/deadletter"].name
       }
     }
   }
@@ -380,7 +378,8 @@ module "event_grid" {
 | <a name="module_key_vault"></a> [key\_vault](#module\_key\_vault) | libre-devops/keyvault/azurerm | ~> 5.0 |
 | <a name="module_logic_app_workflow"></a> [logic\_app\_workflow](#module\_logic\_app\_workflow) | libre-devops/logic-app-workflow/azurerm | ~> 5.0 |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | ~> 5.0 |
-| <a name="module_storage"></a> [storage](#module\_storage) | libre-devops/storage-account/azurerm | ~> 5.0 |
+| <a name="module_role_assignments"></a> [role\_assignments](#module\_role\_assignments) | libre-devops/role-assignment/azurerm | ~> 5.0 |
+| <a name="module_storage"></a> [storage](#module\_storage) | libre-devops/storage-account/azurerm | ~> 5.1 |
 | <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/azurerm | ~> 4.0 |
 
 ## Resources
@@ -389,9 +388,6 @@ module "event_grid" {
 | ---- | ---- |
 | [azurerm_logic_app_action_custom.rotation_handler](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_action_custom) | resource |
 | [azurerm_logic_app_trigger_http_request.rotation_events](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/logic_app_trigger_http_request) | resource |
-| [azurerm_role_assignment.rotor_key_operator](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
-| [azurerm_role_assignment.rotor_secrets_officer](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
-| [azurerm_storage_container.deadletter](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_container) | resource |
 | [azurerm_storage_queue.rotation](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_queue) | resource |
 | [azurerm_client_config.current](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/client_config) | data source |
 

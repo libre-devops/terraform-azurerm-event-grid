@@ -77,7 +77,7 @@ module "key_vault" {
 # identity, so no public opening and no service-wide trusted bypass is needed for delivery.
 module "storage" {
   source  = "libre-devops/storage-account/azurerm"
-  version = "~> 5.0"
+  version = "~> 5.1"
 
   resource_group_id = module.rg.ids[local.rg_name]
   location          = local.location
@@ -93,6 +93,8 @@ module "storage" {
           { endpoint_resource_id = local.egst_id }
         ]
       }
+
+      containers = { "deadletter" = {} }
     }
   }
 }
@@ -100,12 +102,6 @@ module "storage" {
 resource "azurerm_storage_queue" "rotation" {
   storage_account_id = module.storage.ids[local.sa_name]
   name               = "secret-rotation"
-}
-
-resource "azurerm_storage_container" "deadletter" {
-  storage_account_id    = module.storage.ids[local.sa_name]
-  name                  = "deadletter"
-  container_access_type = "private"
 }
 
 # Private publish surface: the custom topic refuses the public internet entirely; publishers
@@ -121,16 +117,12 @@ module "event_grid" {
     (local.egst_name) = {
       source_resource_id = module.key_vault.ids[local.kv_name]
       topic_type         = "Microsoft.KeyVault.vaults"
-
-      identity = {}
     }
   }
 
   topics = {
     (local.evgt_name) = {
       public_network_access_enabled = false
-
-      identity = {}
     }
   }
 
@@ -157,7 +149,7 @@ module "event_grid" {
 
       storage_blob_dead_letter_destination = {
         storage_account_id          = module.storage.ids[local.sa_name]
-        storage_blob_container_name = azurerm_storage_container.deadletter.name
+        storage_blob_container_name = module.storage.containers["${local.sa_name}/deadletter"].name
       }
 
       dead_letter_identity = {}
