@@ -166,6 +166,25 @@ azurerm 5 registers no resource providers by default. The subscription needs `Mi
 registered, plus the providers of whatever the subscriptions deliver to; list them in the
 provider's `resource_providers_to_register`, as the examples do.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `access_keys_off` | `azurerm_eventgrid_topic` | Set `local_auth_enabled` to false, so that the topic's access keys stop working and publishers sign in with Microsoft Entra ID. |
+| `access_keys_off` | `azurerm_eventgrid_domain` | Set `local_auth_enabled` to false, so that the domain's access keys stop working and publishers sign in with Microsoft Entra ID. |
+| `event_grid_old_tls_refused` | `azapi_update_resource` | Set `minimumTlsVersionAllowed` to 1.2 or later (`minimum_tls_version` in the Libre DevOps module), so that publishers cannot connect with TLS 1.0 or 1.1. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Security scan exceptions
 
 | Id | Where | Justification |
